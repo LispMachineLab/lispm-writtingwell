@@ -303,7 +303,9 @@ Signals `lispm-writtingwell-parse-error' on syntax errors."
          (plist (cdr form))
          (span (plist-get plist :span))
          (fixes (lispm-writtingwell--normalize-fixes (plist-get plist :fix)))
-         (gloss (or (plist-get plist :gloss) (plist-get plist :note) "")))
+         (gloss (or (plist-get plist :gloss) (plist-get plist :note) ""))
+         (start (plist-get plist :start))
+         (end (plist-get plist :end)))
     (unless (and (stringp span) (not (string-empty-p span)))
       (signal 'lispm-writtingwell-schema-error
               (list "Issue :span must be a non-empty string" form)))
@@ -313,22 +315,50 @@ Signals `lispm-writtingwell-parse-error' on syntax errors."
      :kind kind
      :span span
      :fixes fixes
-     :gloss gloss)))
+     :gloss gloss
+     :start (and (integerp start) start)
+     :end (and (integerp end) end))))
+
+(defconst lispm-writtingwell--analysis-metadata-tags
+  '(logic-gap lexical syntax-stats discourse score)
+  "Non-issue metadata form heads permitted inside `(ok ...)' and `(analysis ...)'.")
 
 (defun lispm-writtingwell-parse-analysis (raw)
   "Parse deterministic analysis S-expression RAW into a list of issues.
 Accepted forms:
-  (ok)
+  (ok ...)
   (analysis (word :span S :fix (F...) :gloss G)
             (syntax :span S :fix F :note N) ...)"
   (let ((sexp (lispm-writtingwell--read-sexp raw)))
     (pcase sexp
-      (`(ok) nil)
+      (`(ok . ,_rest) nil)
       (`(analysis . ,items)
-       (mapcar #'lispm-writtingwell--parse-issue-form items))
+       (seq-keep
+        (lambda (item)
+          (cond
+           ((and (consp item) (memq (car item) '(word syntax)))
+            (lispm-writtingwell--parse-issue-form item))
+           ((and (consp item)
+                 (memq (car item) lispm-writtingwell--analysis-metadata-tags))
+            nil)
+           (t
+            (signal 'lispm-writtingwell-schema-error
+                    (list "Unexpected item inside (analysis ...)" item)))))
+        items))
       (_
        (signal 'lispm-writtingwell-schema-error
                (list "Expected (ok) or (analysis ...)" sexp))))))
+
+(defun lispm-writtingwell-parse-score (raw)
+  "Extract the `(score ...)' plist from analysis or score S-expression RAW."
+  (let ((sexp (lispm-writtingwell--read-sexp raw)))
+    (pcase sexp
+      (`(score . ,plist) plist)
+      (`(,(or 'ok 'analysis) . ,items)
+       (when-let* ((form (seq-find (lambda (x) (and (consp x) (eq (car x) 'score)))
+                                   items)))
+         (cdr form)))
+      (_ nil))))
 
 (defun lispm-writtingwell--parse-synonym-item (item)
   "Parse a synonym ITEM into a `lispm-writtingwell-synonym' struct."
@@ -368,16 +398,24 @@ Accepted form:
 (defun lispm-writtingwell-locate-issues (sentence issues)
   "Return fresh copies of ISSUES with 1-based buffer offsets inside SENTENCE."
   (let ((text (lispm-writtingwell-sentence-text sentence))
-        (base (lispm-writtingwell-sentence-start sentence)))
+        (base (lispm-writtingwell-sentence-start sentence))
+        (len (length (lispm-writtingwell-sentence-text sentence))))
     (seq-keep
      (lambda (issue)
        (let* ((span (lispm-writtingwell-issue-span issue))
-              (case-fold-search nil)
-              (idx (or (string-search span text)
-                       (let ((case-fold-search t))
-                         (save-match-data
-                           (when (string-match (regexp-quote span) text)
-                             (match-beginning 0)))))))
+              (rel-start (lispm-writtingwell-issue-start issue))
+              (rel-end (lispm-writtingwell-issue-end issue))
+              (exact-ok (and (integerp rel-start) (integerp rel-end)
+                             (>= rel-start 0) (<= rel-end len) (< rel-start rel-end)
+                             (equal (substring text rel-start rel-end) span)))
+              (idx (if exact-ok
+                       rel-start
+                     (let ((case-fold-search nil))
+                       (or (string-search span text)
+                           (let ((case-fold-search t))
+                             (save-match-data
+                               (when (string-match (regexp-quote span) text)
+                                 (match-beginning 0)))))))))
          (when idx
            (lispm-writtingwell-issue-create
             :kind (lispm-writtingwell-issue-kind issue)

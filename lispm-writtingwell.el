@@ -4,8 +4,8 @@
 
 ;; Author: Ryan.K
 ;; URL: https://github.com/LispMachineLab/lispm-writtingwell
-;; Version: 0.1.0
-;; Package-Requires: ((emacs "30.1") (lispm-sdk "0.15.0"))
+;; Version: 0.2.0
+;; Package-Requires: ((emacs "30.1") (lispm-sdk "0.29.0"))
 ;; Keywords: wp, outlines, tex
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 
