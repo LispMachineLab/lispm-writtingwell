@@ -1,0 +1,69 @@
+#+TITLE: lispm-writtingwell
+#+DESCRIPTION: Real-time AI writing studio for Org, Markdown, and LaTeX in Emacs
+
+* Overview
+
+=lispm-writtingwell= is a 3-pane writing environment for Emacs 30.1+ supporting *Org*, *Markdown*, and *LaTeX* with automatic syntax mode switching, live right-hand preview, and real-time asynchronous AI proofreading via deterministic S-expressions.
+
+#+begin_example
++-------------------------------+-------------------------------+
+| AI Suggestions (top-left)     |                               |
+| - Red word: fix + definition  |   Live Preview (right)        |
+| - Yellow span: grammar fix    |   Org / Markdown / LaTeX      |
+| - Any word: synonyms          |                               |
++-------------------------------+                               |
+| Writing Editor (bottom-left)  |                               |
+| Auto Org / Markdown / LaTeX   |                               |
++-------------------------------+-------------------------------+
+#+end_example
+
+* Features
+
+- *Auto syntax mode switching*: Detects Org, Markdown, and LaTeX from file extension or document content and switches editor syntax mode and live renderer automatically.
+- *3-pane layout*: Left side split vertically (top: AI suggestions & inspector; bottom: writing area), right side live rendered preview.
+- *Per-sentence async AI analysis*: Triggers asynchronously whenever a sentence finishes (=.=, =!=, =?=, =。=, =！=, =？=, or paragraph break). Unchanged sentences are cached by SHA-1 hash so tokens are never wasted.
+- *Deterministic S-expression protocol*: Prompts request minimal S-expressions at =temperature: 0= to keep token usage minimal and parsing exact:
+  - =(ok)= when a sentence has no issues.
+  - =(analysis (word :span "..." :fix ("...") :gloss "...") (syntax :span "..." :fix "..." :note "..."))=
+  - =(synonyms :word "..." :items (("..." "...") ...))=
+- *Interactive annotations*:
+  - *Red highlight*: Lexical / word errors. Click to show suggested corrections and definitions in the top-left pane with one-click replace buttons.
+  - *Yellow highlight*: Syntax / grammar errors. Click to show grammar notes and suggested rewrites.
+  - *Unmarked words*: Click any normal word to fetch and display context-aware synonyms.
+- *Built on =lispm-ui=*: Uses =lispm-ui-split= (with =top= and =right= panes), =lispm-ui-annotate= (semantic inline diagnostics), =lispm-ui-view-mode=, =lispm-ui-badge=, =lispm-ui-banner=, and =lispm-ui-insert-button=. Works in plain =emacs -Q= without LispM Desktop, with an offline deterministic fallback when no API key is configured.
+
+* Usage
+
+#+begin_src elisp
+(add-to-list 'load-path "/path/to/lispm-writtingwell")
+(require 'lispm-writtingwell)
+
+;; Optional: configure OpenAI-compatible or Anthropic provider.
+;; Without an API key, the built-in local analyzer runs automatically.
+(setq lispm-writtingwell-api-provider 'auto) ;; 'auto, 'openai, 'anthropic, or 'local
+;; (setq lispm-writtingwell-api-model "gpt-4o-mini")
+
+;; Launch the 3-pane studio:
+M-x lispm-writtingwell
+;; Or open a specific file:
+M-x lispm-writtingwell-open-file
+#+end_src
+
+* Keybindings (in the editor pane)
+
+| Key | Command | Description |
+|-----+---------+-------------|
+| =mouse-1= | =lispm-writtingwell-mouse-inspect= | Inspect red/yellow issue or lookup synonyms for clicked word |
+| =C-c w i= | =lispm-writtingwell-inspect-at-point= | Inspect issue or word at point |
+| =C-c w a= | =lispm-writtingwell-analyze-all= | Analyze all sentences in buffer |
+| =C-c w m= | =lispm-writtingwell-set-format= | Manually choose =org=, =markdown=, =latex=, or =auto= |
+| =C-c w r= | =lispm-writtingwell-refresh-preview= | Force refresh right-hand preview |
+| =C-c w q= | =lispm-writtingwell-quit= | Quit WritingWell and clean up timers/buffers |
+
+* Development & Testing
+
+#+begin_src sh
+make compile   # strict byte-compile (warnings as errors)
+make test      # run ERT suite in clean emacs -Q
+make checkdoc  # check docstrings
+#+end_src
