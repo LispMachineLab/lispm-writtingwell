@@ -1,11 +1,11 @@
-;;; lispm-writtingwell-ai.el --- Async S-exp AI client via lispm-agent -*- lexical-binding: t; -*-
+;;; lispm-writtingwell-ai.el --- Async S-exp AI client via lispm-sdk -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026  Ryan.K
 
 ;; Author: Ryan.K
 ;; URL: https://github.com/LispMachineLab/lispm-writtingwell
 ;; Version: 0.1.0
-;; Package-Requires: ((emacs "30.1"))
+;; Package-Requires: ((emacs "30.1") (lispm-sdk "0.15.0"))
 ;; Keywords: wp, outlines, tex
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 
@@ -14,23 +14,16 @@
 ;;; Commentary:
 
 ;; Asynchronous LLM sentence analysis and synonym lookup for
-;; `lispm-writtingwell', routed directly through `lispm-agent's default
-;; backend and model (`lispm-api').  Requests instruct the model to emit
-;; compact, deterministic S-expressions to minimize token usage.
+;; `lispm-writtingwell', routed through `lispm-llm-provider' from
+;; `lispm-sdk'.  Requests instruct the model to emit compact,
+;; deterministic S-expressions to minimize token usage.
 
 ;;; Code:
 
 (require 'cl-lib)
-(require 'seq)
 (require 'subr-x)
+(require 'lispm-llm-provider)
 (require 'lispm-writtingwell-model)
-
-(declare-function lispm-backend-name "lispm-core" (&optional agent))
-(declare-function lispm-backend "lispm-core" (name))
-(declare-function lispm-api-request "lispm-api" (backend model effort system tools messages))
-(defvar lispm-model)
-(defvar lispm-effort)
-(defvar lispm-api-function)
 
 (defgroup lispm-writtingwell-ai nil
   "AI backend configuration for WritingWell."
@@ -38,16 +31,9 @@
   :prefix "lispm-writtingwell-")
 
 (defcustom lispm-writtingwell-api-model nil
-  "Optional model override; nil uses `lispm-agent's default model."
-  :type '(choice (const :tag "Use lispm-agent default model" nil)
+  "Optional model override; nil uses the `lispm-llm-provider' default model."
+  :type '(choice (const :tag "Use default model" nil)
                  (string :tag "Model name")))
-
-(defcustom lispm-writtingwell-api-effort "low"
-  "Reasoning effort passed to `lispm-api-request' for fast S-exp responses."
-  :type '(choice (const "none")
-                 (const "low")
-                 (const "medium")
-                 (const "high")))
 
 (defvar lispm-writtingwell-request-function nil
   "Optional transport override for testing or custom async backends.
@@ -79,34 +65,11 @@ Rules:
 - Keep each nuance under 8 words. Match the word's language."
   "Compact deterministic system prompt for synonym lookup.")
 
-;;; Backend resolution via `lispm-agent'
-
-(defun lispm-writtingwell-ai--ensure-lispm ()
-  "Ensure `lispm-api' is loaded and return (BACKEND-NAME BACKEND MODEL).
-Signals `lispm-writtingwell-error' if `lispm-agent' has no configured backend."
-  (unless (or (featurep 'lispm-api) (require 'lispm-api nil t))
-    (signal 'lispm-writtingwell-error
-            (list "lispm-agent (`lispm-api') is not on `load-path'")))
-  (let* ((bname (lispm-backend-name))
-         (backend (and bname (lispm-backend bname)))
-         (model (or lispm-writtingwell-api-model
-                    (and (boundp 'lispm-model) lispm-model)
-                    (and backend (plist-get backend :model)))))
-    (unless (and bname backend)
-      (signal 'lispm-writtingwell-error
-              (list "No lispm-agent default backend configured (check `lispm-backend' / `lispm-backends')")))
-    (list bname backend model)))
-
 (defun lispm-writtingwell-ai-provider-label ()
-  "Return a concise display label for the active `lispm-agent' model."
+  "Return a concise display label for the active LLM provider and model."
   (if (functionp lispm-writtingwell-request-function)
       "custom"
-    (condition-case nil
-        (pcase-let ((`(,bname ,_backend ,model) (lispm-writtingwell-ai--ensure-lispm)))
-          (format "%s/%s" bname (or model "default")))
-      (lispm-writtingwell-error "lispm-agent (unconfigured)"))))
-
-;;; Prompt construction and `lispm-api' transport
+    (lispm-llm-provider-label)))
 
 (defun lispm-writtingwell-ai--prompts (kind payload)
   "Return cons (SYSTEM . USER) prompts for request KIND and PAYLOAD."
@@ -125,68 +88,24 @@ Signals `lispm-writtingwell-error' if `lispm-agent' has no configured backend."
      (signal 'lispm-writtingwell-error
              (list (format "Unknown AI request kind: %S" kind))))))
 
-(defun lispm-writtingwell-ai--extract-lispm-text (message)
-  "Extract concatenated text content from a `lispm-api' Messages-shape MESSAGE."
-  (let ((content (alist-get 'content message)))
-    (cond
-     ((stringp content) content)
-     ((or (listp content) (vectorp content))
-      (mapconcat
-       (lambda (block)
-         (if (and (consp block) (equal (alist-get 'type block) "text"))
-             (or (alist-get 'text block) "")
-           ""))
-       (append content nil)
-       ""))
-     (t ""))))
-
-(defun lispm-writtingwell-ai--lispm-request (kind payload callback)
-  "Dispatch KIND and PAYLOAD through `lispm-agent's default backend & model.
-Invokes CALLBACK with (:ok SEXP-TEXT) or (:error MESSAGE)."
-  (condition-case err
-      (pcase-let* ((`(,_bname ,backend ,model) (lispm-writtingwell-ai--ensure-lispm))
-                   (effort (or lispm-writtingwell-api-effort
-                               (and (boundp 'lispm-effort) lispm-effort)
-                               "low"))
-                   (prompts (lispm-writtingwell-ai--prompts kind payload))
-                   (messages `(((role . "user")
-                                (content . [((type . "text") (text . ,(cdr prompts)))]))))
-                   (req (lispm-api-request backend model effort (car prompts) nil messages))
-                   (body (car req))
-                   (betas (cdr req)))
-        (funcall lispm-api-function
-                 backend body betas
-                 :on-delta #'ignore
-                 :on-done (lambda (msg)
-                            (funcall callback :ok
-                                     (lispm-writtingwell-ai--extract-lispm-text msg)))
-                 :on-error (lambda (api-err)
-                             (funcall callback :error
-                                      (or (and (listp api-err) (plist-get api-err :message))
-                                          (format "%S" api-err))))))
-    (error
-     (funcall callback :error (error-message-string err))
-     nil)))
-
-;;; Public async API
-
 (defun lispm-writtingwell-ai-cancel (handle)
-  "Cancel an in-flight request HANDLE (process, timer, or function)."
-  (cond
-   ((processp handle)
-    (when (process-live-p handle)
-      (process-put handle 'lispm-aborted t)
-      (delete-process handle)))
-   ((timerp handle)
-    (cancel-timer handle))
-   ((functionp handle)
-    (funcall handle))))
+  "Cancel an in-flight request HANDLE."
+  (lispm-llm-provider-cancel handle))
 
 (defun lispm-writtingwell-ai--dispatch (kind payload callback)
-  "Route KIND and PAYLOAD through `lispm-agent' to CALLBACK."
+  "Route KIND and PAYLOAD through `lispm-llm-provider' to CALLBACK."
   (if (functionp lispm-writtingwell-request-function)
       (funcall lispm-writtingwell-request-function kind payload callback)
-    (lispm-writtingwell-ai--lispm-request kind payload callback)))
+    (let ((prompts (lispm-writtingwell-ai--prompts kind payload)))
+      (lispm-llm-provider-complete
+       :system (car prompts)
+       :user (cdr prompts)
+       :model lispm-writtingwell-api-model
+       :temperature 0
+       :max-tokens 256
+       :effort "low"
+       :on-done (lambda (text) (funcall callback :ok text))
+       :on-error (lambda (err) (funcall callback :error err))))))
 
 (defun lispm-writtingwell-ai-analyze-sentence (sentence format callback)
   "Asynchronously analyze SENTENCE in FORMAT and invoke CALLBACK.

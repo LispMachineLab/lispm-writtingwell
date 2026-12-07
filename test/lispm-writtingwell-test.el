@@ -193,38 +193,35 @@
       (when (buffer-live-p (lispm-writtingwell-session-editor-buffer session))
         (kill-buffer (lispm-writtingwell-session-editor-buffer session))))))
 
-(ert-deftest lispm-writtingwell-uses-lispm-agent-default-model ()
-  (skip-unless (require 'lispm-api nil t))
-  (let* ((seen-model nil)
+(defvar lispm-backends)
+(defvar lispm-backend)
+(defvar lispm-model)
+
+(ert-deftest lispm-writtingwell-uses-sdk-llm-provider ()
+  (let* ((seen-req nil)
          (result-issues nil)
          (lispm-writtingwell-request-function nil)
          (lispm-writtingwell-api-model nil)
-         (lispm-backends '((test-backend :api openai :url "http://localhost:11434/v1"
-                                         :model "test-default-model" :key "k")))
-         (lispm-backend 'test-backend)
-         (lispm-model nil)
-         (lispm-api-function
-          (lambda (_backend body _betas &rest kw)
-            (setq seen-model (alist-get 'model body))
-            (funcall (plist-get kw :on-done)
-                     '((content . (((type . "text")
-                                    (text . "(analysis (word :span \"teh\" :fix (\"the\") :gloss \"article\"))"))))))
+         (lispm-llm-provider-request-function
+          (lambda (req)
+            (setq seen-req req)
+            (funcall (plist-get req :on-done)
+                     "(analysis (word :span \"teh\" :fix (\"the\") :gloss \"article\"))")
             nil))
          (sentence (car (lispm-writtingwell-split-sentences "Look at teh sky."))))
-    (should (equal "test-backend/test-default-model"
-                   (lispm-writtingwell-ai-provider-label)))
+    (should (equal "custom" (lispm-writtingwell-ai-provider-label)))
     (lispm-writtingwell-ai-analyze-sentence
      sentence 'markdown
      (lambda (status data)
        (should (eq status :ok))
        (setq result-issues data)))
-    (should (equal "test-default-model" seen-model))
+    (should (string-match-p "Look at teh sky." (plist-get seen-req :user)))
     (should (= 1 (length result-issues)))
     (should (equal "teh" (lispm-writtingwell-issue-span (car result-issues))))))
 
 (ert-deftest lispm-writtingwell-reports-error-when-no-backend ()
-  (skip-unless (require 'lispm-api nil t))
   (let ((lispm-writtingwell-request-function nil)
+        (lispm-llm-provider-request-function nil)
         (lispm-backends nil)
         (lispm-backend nil)
         (got-status nil)

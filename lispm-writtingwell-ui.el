@@ -5,7 +5,7 @@
 ;; Author: Ryan.K
 ;; URL: https://github.com/LispMachineLab/lispm-writtingwell
 ;; Version: 0.1.0
-;; Package-Requires: ((emacs "30.1") (lispm-ui "0.14.5"))
+;; Package-Requires: ((emacs "30.1") (lispm-sdk "0.15.0"))
 ;; Keywords: wp, outlines, tex
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 
@@ -210,7 +210,13 @@ PLIST keys: `:format', `:provider', `:pending-count', `:selection',
                                   (format "  analyzing (%d)..." pending)
                                 "")))
           (when status-err
-            (insert (lispm-ui-banner status-err :tone 'warning) "\n\n"))
+            (insert (lispm-ui-banner
+                     status-err
+                     :tone 'warning
+                     :action (when (fboundp 'lispm-llm-provider-configure)
+                               #'lispm-llm-provider-configure)
+                     :action-label "Configure Model")
+                    "\n\n"))
           (pcase (and sel (lispm-writtingwell-selection-kind sel))
             ('issue
              (lispm-writtingwell-ui--render-issue-selection sel editor-buf on-apply))
