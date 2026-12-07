@@ -116,6 +116,17 @@
 
 ;;; End-to-end interactive session: overlays, click inspection, synonyms, caching, auto-mode
 
+(defun lispm-writtingwell-test--button-labels ()
+  "Collect all `lispm-ui-label' text properties in the current buffer."
+  (let ((labels nil)
+        (pos (point-min)))
+    (while (< pos (point-max))
+      (when-let* ((lbl (get-text-property pos 'lispm-ui-label)))
+        (push lbl labels))
+      (setq pos (or (next-single-property-change pos 'lispm-ui-label)
+                    (point-max))))
+    (nreverse labels)))
+
 (ert-deftest lispm-writtingwell-end-to-end-session ()
   (let* ((analysis-calls 0)
          (synonym-calls 0)
@@ -153,13 +164,14 @@
             ;; Re-analyzing unchanged sentence hits cache (0 extra AI calls).
             (lispm-writtingwell-analyze-all)
             (should (= 1 analysis-calls))
-            ;; Inspect red word -> shows correct word & gloss in suggestions pane.
+            ;; Inspect red word -> shows correct word & gloss, no global issues list.
             (goto-char (point-min))
             (search-forward "rec")
             (lispm-writtingwell-inspect-at-point)
             (with-current-buffer sug
               (should (string-match-p "WORD ERROR" (buffer-string)))
-              (should (string-match-p "receive" (buffer-string)))
+              (should-not (string-match-p "Document Issues" (buffer-string)))
+              (should (member "receive" (lispm-writtingwell-test--button-labels)))
               (should (string-match-p "to be given something" (buffer-string))))
             ;; Inspect yellow syntax issue -> shows grammar note & fix.
             (goto-char (point-min))
@@ -167,7 +179,7 @@
             (lispm-writtingwell-inspect-at-point)
             (with-current-buffer sug
               (should (string-match-p "SYNTAX" (buffer-string)))
-              (should (string-match-p "He goes" (buffer-string))))
+              (should (member "He goes" (lispm-writtingwell-test--button-labels))))
             ;; Inspect unmarked word "fast" -> fetches & displays synonyms.
             (goto-char (point-min))
             (search-forward "fa")
@@ -176,14 +188,7 @@
             (with-current-buffer sug
               (should (string-match-p "SYNONYMS" (buffer-string)))
               (should (string-match-p "very quick" (buffer-string)))
-              ;; Collect semantic button labels inserted by `lispm-ui-insert-button'.
-              (let ((labels nil)
-                    (pos (point-min)))
-                (while (< pos (point-max))
-                  (when-let* ((lbl (get-text-property pos 'lispm-ui-label)))
-                    (push lbl labels))
-                  (setq pos (or (next-single-property-change pos 'lispm-ui-label)
-                                (point-max))))
+              (let ((labels (lispm-writtingwell-test--button-labels)))
                 (should (member "rapid" labels))
                 (should (member "swift" labels))))
             ;; Auto-switch mode to Org when Org syntax is written.
@@ -199,6 +204,37 @@
         (lispm-writtingwell-quit))
       (when (buffer-live-p (lispm-writtingwell-session-editor-buffer session))
         (kill-buffer (lispm-writtingwell-session-editor-buffer session))))))
+
+(ert-deftest lispm-writtingwell-uses-lispm-agent-default-model ()
+  (skip-unless (require 'lispm-api nil t))
+  (let* ((seen-model nil)
+         (result-issues nil)
+         (lispm-writtingwell-request-function nil)
+         (lispm-writtingwell-api-provider 'auto)
+         (lispm-writtingwell-api-model nil)
+         (lispm-backends '((test-backend :api openai :url "http://localhost:11434/v1"
+                                         :model "test-default-model" :key "k")))
+         (lispm-backend 'test-backend)
+         (lispm-model nil)
+         (lispm-api-function
+          (lambda (_backend body _betas &rest kw)
+            (setq seen-model (alist-get 'model body))
+            (funcall (plist-get kw :on-done)
+                     '((content . (((type . "text")
+                                    (text . "(analysis (word :span \"teh\" :fix (\"the\") :gloss \"article\"))"))))))
+            nil))
+         (sentence (car (lispm-writtingwell-split-sentences "Look at teh sky."))))
+    (should (eq 'lispm (lispm-writtingwell-ai-active-provider)))
+    (should (equal "lispm:test-backend/test-default-model"
+                   (lispm-writtingwell-ai-provider-label)))
+    (lispm-writtingwell-ai-analyze-sentence
+     sentence 'markdown
+     (lambda (status data)
+       (should (eq status :ok))
+       (setq result-issues data)))
+    (should (equal "test-default-model" seen-model))
+    (should (= 1 (length result-issues)))
+    (should (equal "teh" (lispm-writtingwell-issue-span (car result-issues))))))
 
 (provide 'lispm-writtingwell-test)
 ;;; lispm-writtingwell-test.el ends here

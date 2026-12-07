@@ -1,6 +1,8 @@
 EMACS ?= emacs
 LISPM_UI ?= ../lispm-ui
-LOAD_PATH = -L . -L $(LISPM_UI) -L test
+LISPM_AUTH ?= ../lispm-auth
+LISPM_AGENT ?= ../lispm-agent/lisp
+LOAD_PATH = -L . -L $(LISPM_UI) -L $(LISPM_AUTH) -L $(LISPM_AGENT) -L test
 SRCS = lispm-writtingwell-model.el \
        lispm-writtingwell-ai.el \
        lispm-writtingwell-render.el \

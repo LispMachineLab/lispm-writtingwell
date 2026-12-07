@@ -117,9 +117,7 @@
       (lispm-writtingwell-ui-render-suggestions
        sug-buf editor-buf
        (list :format (lispm-writtingwell-session-format session)
-             :provider (if (functionp lispm-writtingwell-request-function)
-                           'custom
-                         (lispm-writtingwell-ai-active-provider))
+             :provider (lispm-writtingwell-ai-provider-label)
              :pending-count (hash-table-count
                              (lispm-writtingwell-session-inflight-analyses session))
              :selection (lispm-writtingwell-session-selection session)
@@ -129,13 +127,7 @@
                            (setf (lispm-writtingwell-session-selection session)
                                  (lispm-writtingwell-selection-create :kind 'none))
                            (lispm-writtingwell--refresh-suggestions session)
-                           (lispm-writtingwell--schedule-render session 0.05)))
-             :on-select (lambda (issue)
-                          (when (lispm-writtingwell--session-live-p session)
-                            (setf (lispm-writtingwell-session-selection session)
-                                  (lispm-writtingwell-selection-create
-                                   :kind 'issue :issue issue))
-                            (lispm-writtingwell--refresh-suggestions session))))))))
+                           (lispm-writtingwell--schedule-render session 0.05))))))))
 
 (defun lispm-writtingwell--apply-major-mode (session format)
   "Switch the editor buffer of SESSION to the major mode for FORMAT."

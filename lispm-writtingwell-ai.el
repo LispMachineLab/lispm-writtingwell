@@ -26,6 +26,13 @@
 (require 'subr-x)
 (require 'lispm-writtingwell-model)
 
+(declare-function lispm-backend-name "lispm-core" (&optional agent))
+(declare-function lispm-backend "lispm-core" (name))
+(declare-function lispm-api-request "lispm-api" (backend model effort system tools messages))
+(defvar lispm-model)
+(defvar lispm-effort)
+(defvar lispm-api-function)
+
 (defgroup lispm-writtingwell-ai nil
   "AI backend configuration for WritingWell."
   :group 'lispm-writtingwell
@@ -33,9 +40,11 @@
 
 (defcustom lispm-writtingwell-api-provider 'auto
   "AI provider used for sentence analysis and synonym lookup.
-`auto' uses `openai' if `OPENAI_API_KEY' (or `lispm-writtingwell-api-key')
-is set, `anthropic' if `ANTHROPIC_API_KEY' is set, otherwise `local'."
-  :type '(choice (const :tag "Auto-detect" auto)
+`auto' prefers `lispm' (`lispm-agent' default backend & model) when
+`lispm-api' is available and has a configured backend; otherwise falls
+back to `openai', `anthropic', or `local'."
+  :type '(choice (const :tag "Auto-detect (prefer lispm-agent)" auto)
+                 (const :tag "LispM Agent default model" lispm)
                  (const :tag "OpenAI-compatible" openai)
                  (const :tag "Anthropic" anthropic)
                  (const :tag "Local offline analyzer" local)))
@@ -114,15 +123,44 @@ Rules:
     (getenv "ANTHROPIC_API_KEY"))
    (t nil)))
 
+(defun lispm-writtingwell-ai--lispm-available-p ()
+  "Return non-nil if `lispm-agent' (`lispm-api') has a usable default backend."
+  (and (or (featurep 'lispm-api) (require 'lispm-api nil t))
+       (fboundp 'lispm-backend-name)
+       (fboundp 'lispm-backend)
+       (fboundp 'lispm-api-request)
+       (boundp 'lispm-api-function)
+       (let ((name (lispm-backend-name)))
+         (and name (lispm-backend name) t))))
+
 (defun lispm-writtingwell-ai-active-provider ()
-  "Return the effective provider symbol: `openai', `anthropic', or `local'."
+  "Return effective provider: `lispm', `openai', `anthropic', or `local'."
   (pcase lispm-writtingwell-api-provider
     ('auto
      (cond
+      ((lispm-writtingwell-ai--lispm-available-p) 'lispm)
       ((or lispm-writtingwell-api-key (getenv "OPENAI_API_KEY")) 'openai)
       ((getenv "ANTHROPIC_API_KEY") 'anthropic)
       (t 'local)))
     (other other)))
+
+(defun lispm-writtingwell-ai-provider-label ()
+  "Return a concise display label for the active AI provider and model."
+  (if (functionp lispm-writtingwell-request-function)
+      "custom"
+    (let ((provider (lispm-writtingwell-ai-active-provider)))
+      (pcase provider
+        ('lispm
+         (if (lispm-writtingwell-ai--lispm-available-p)
+             (let* ((bname (lispm-backend-name))
+                    (backend (lispm-backend bname))
+                    (model (or lispm-writtingwell-api-model
+                               (and (boundp 'lispm-model) lispm-model)
+                               (plist-get backend :model))))
+               (format "lispm:%s/%s" bname (or model "default")))
+           "lispm (unconfigured)"))
+        ('local "local")
+        (_ (format "%s/%s" provider (lispm-writtingwell-ai--model provider)))))))
 
 (defun lispm-writtingwell-ai--endpoint (provider)
   "Return HTTP endpoint URL for PROVIDER."
@@ -371,6 +409,55 @@ Rules:
                 (_ "(ok)"))))
     (run-at-time 0.01 nil (lambda () (funcall callback :ok sexp)))))
 
+;;; LispM Agent default model transport (`lispm-api')
+
+(defun lispm-writtingwell-ai--extract-lispm-text (message)
+  "Extract concatenated text content from a `lispm-api' Messages-shape MESSAGE."
+  (let ((content (alist-get 'content message)))
+    (cond
+     ((stringp content) content)
+     ((or (listp content) (vectorp content))
+      (mapconcat
+       (lambda (block)
+         (if (and (consp block) (equal (alist-get 'type block) "text"))
+             (or (alist-get 'text block) "")
+           ""))
+       (append content nil)
+       ""))
+     (t ""))))
+
+(defun lispm-writtingwell-ai--lispm-request (kind payload callback)
+  "Dispatch KIND and PAYLOAD through `lispm-agent' default backend & model.
+Invokes CALLBACK with (:ok SEXP-TEXT) or (:error MESSAGE)."
+  (if (not (lispm-writtingwell-ai--lispm-available-p))
+      (lispm-writtingwell-ai--local-dispatch kind payload callback)
+    (condition-case err
+        (let* ((bname (lispm-backend-name))
+               (backend (lispm-backend bname))
+               (model (or lispm-writtingwell-api-model
+                          (and (boundp 'lispm-model) lispm-model)
+                          (plist-get backend :model)))
+               (effort (or (and (boundp 'lispm-effort) lispm-effort) "low"))
+               (prompts (lispm-writtingwell-ai--prompts kind payload))
+               (messages `(((role . "user")
+                            (content . [((type . "text") (text . ,(cdr prompts)))]))))
+               (req (lispm-api-request backend model effort (car prompts) nil messages))
+               (body (car req))
+               (betas (cdr req)))
+          (funcall lispm-api-function
+                   backend body betas
+                   :on-delta #'ignore
+                   :on-done (lambda (msg)
+                              (funcall callback :ok
+                                       (lispm-writtingwell-ai--extract-lispm-text msg)))
+                   :on-error (lambda (api-err)
+                               (funcall callback :error
+                                        (or (and (listp api-err) (plist-get api-err :message))
+                                            (format "%S" api-err))))))
+      (error
+       (funcall callback :error (error-message-string err))
+       nil))))
+
 ;;; Public async API
 
 (defun lispm-writtingwell-ai-cancel (handle)
@@ -378,11 +465,21 @@ Rules:
   (cond
    ((processp handle)
     (when (process-live-p handle)
+      (process-put handle 'lispm-aborted t)
       (delete-process handle)))
    ((timerp handle)
     (cancel-timer handle))
    ((functionp handle)
     (funcall handle))))
+
+(defun lispm-writtingwell-ai--dispatch (kind payload callback)
+  "Route KIND and PAYLOAD through the active AI provider to CALLBACK."
+  (if (functionp lispm-writtingwell-request-function)
+      (funcall lispm-writtingwell-request-function kind payload callback)
+    (pcase (lispm-writtingwell-ai-active-provider)
+      ('lispm (lispm-writtingwell-ai--lispm-request kind payload callback))
+      ('local (lispm-writtingwell-ai--local-dispatch kind payload callback))
+      (provider (lispm-writtingwell-ai--http-request provider kind payload callback)))))
 
 (defun lispm-writtingwell-ai-analyze-sentence (sentence format callback)
   "Asynchronously analyze SENTENCE in FORMAT and invoke CALLBACK.
@@ -401,12 +498,7 @@ with an error message string.  Returns a cancellable handle."
                   (lispm-writtingwell-error
                    (funcall callback :error (error-message-string err))))
               (funcall callback :error (format "%s" data))))))
-    (if (functionp lispm-writtingwell-request-function)
-        (funcall lispm-writtingwell-request-function 'analysis payload wrapped)
-      (let ((provider (lispm-writtingwell-ai-active-provider)))
-        (if (eq provider 'local)
-            (lispm-writtingwell-ai--local-dispatch 'analysis payload wrapped)
-          (lispm-writtingwell-ai--http-request provider 'analysis payload wrapped))))))
+    (lispm-writtingwell-ai--dispatch 'analysis payload wrapped)))
 
 (defun lispm-writtingwell-ai-fetch-synonyms (word context callback)
   "Asynchronously fetch synonyms for WORD given CONTEXT and invoke CALLBACK.
@@ -423,12 +515,7 @@ an error message string.  Returns a cancellable handle."
                   (lispm-writtingwell-error
                    (funcall callback :error (error-message-string err))))
               (funcall callback :error (format "%s" data))))))
-    (if (functionp lispm-writtingwell-request-function)
-        (funcall lispm-writtingwell-request-function 'synonyms payload wrapped)
-      (let ((provider (lispm-writtingwell-ai-active-provider)))
-        (if (eq provider 'local)
-            (lispm-writtingwell-ai--local-dispatch 'synonyms payload wrapped)
-          (lispm-writtingwell-ai--http-request provider 'synonyms payload wrapped))))))
+    (lispm-writtingwell-ai--dispatch 'synonyms payload wrapped)))
 
 (provide 'lispm-writtingwell-ai)
 ;;; lispm-writtingwell-ai.el ends here

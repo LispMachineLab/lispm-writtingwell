@@ -186,48 +186,17 @@ Replaces the span with REPLACEMENT and calls ON-APPLY when pressed."
             (insert "  " (propertize g 'face 'lispm-ui-muted)))
           (insert "\n")))))))
 
-(defun lispm-writtingwell-ui--render-issue-list (issues editor-buf on-select)
-  "Render summary list of ISSUES in EDITOR-BUF, invoking ON-SELECT on click."
-  (insert "\n" (lispm-ui-divider :width 48) "\n"
-          (propertize (format "Document Issues (%d)" (length issues))
-                      'face 'lispm-ui-h4)
-          "\n")
-  (if (null issues)
-      (insert "  " (propertize "No issues detected. Click any word for synonyms."
-                               'face 'lispm-ui-muted)
-              "\n")
-    (dolist (issue issues)
-      (let ((badge (lispm-ui-badge (if (lispm-writtingwell-word-issue-p issue) "RED" "YLW")
-                                   :tone (lispm-writtingwell-ui--issue-tone issue)))
-            (fix (car (lispm-writtingwell-issue-fixes issue)))
-            (beg (lispm-writtingwell-issue-start issue)))
-        (insert "  " badge " ")
-        (lispm-ui-insert-button
-         (lispm-writtingwell-issue-span issue)
-         (lambda ()
-           (when (and (buffer-live-p editor-buf) (integerp beg))
-             (when-let* ((win (get-buffer-window editor-buf t)))
-               (set-window-point win beg))
-             (when (functionp on-select)
-               (funcall on-select issue))))
-         :variant 'ghost)
-        (when fix
-          (insert " -> " (propertize fix 'face 'bold)))
-        (insert "\n")))))
-
 (defun lispm-writtingwell-ui-render-suggestions (sug-buf editor-buf plist)
   "Render the top-left suggestions pane SUG-BUF for EDITOR-BUF.
 PLIST keys: `:format', `:provider', `:pending-count', `:selection',
-`:status-error', `:on-apply', `:on-select'."
+`:status-error', `:on-apply'."
   (when (buffer-live-p sug-buf)
     (let ((format (plist-get plist :format))
           (provider (plist-get plist :provider))
           (pending (or (plist-get plist :pending-count) 0))
           (sel (plist-get plist :selection))
           (status-err (plist-get plist :status-error))
-          (on-apply (plist-get plist :on-apply))
-          (on-select (plist-get plist :on-select))
-          (issues (lispm-writtingwell-ui-all-issues editor-buf)))
+          (on-apply (plist-get plist :on-apply)))
       (with-current-buffer sug-buf
         (unless (derived-mode-p 'lispm-writtingwell-suggestions-mode)
           (lispm-writtingwell-suggestions-mode))
@@ -254,7 +223,6 @@ PLIST keys: `:format', `:provider', `:pending-count', `:selection',
                                  'face 'lispm-ui-muted)
                      (propertize "or any word for synonyms.\n"
                                  'face 'lispm-ui-muted))))
-          (lispm-writtingwell-ui--render-issue-list issues editor-buf on-select)
           (goto-char (point-min)))))))
 
 ;;; 3-pane window layout via `lispm-ui-split'
