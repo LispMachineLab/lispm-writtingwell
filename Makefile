@@ -7,7 +7,10 @@ SRCS = lispm-writtingwell-model.el \
        lispm-writtingwell-ui.el \
        lispm-writtingwell.el
 
-.PHONY: test compile checkdoc check
+.PHONY: test compile checkdoc check bench
+
+bench:
+	$(EMACS) -Q --batch $(LOAD_PATH) -l bench/run-bench.el -f lispm-writtingwell-bench-main
 
 test:
 	$(EMACS) -Q --batch $(LOAD_PATH) \
