@@ -34,7 +34,7 @@
 (require 'lispm-writtingwell-model)
 
 (defcustom lispm-writtingwell-suggestions-height-ratio 0.33
-  "Fraction of the left column height used by the top-left suggestions pane."
+  "Fraction of the left column height used by the bottom-left suggestions pane."
   :type 'float
   :group 'lispm-writtingwell)
 
@@ -229,22 +229,22 @@ PLIST keys: `:format', `:provider', `:pending-count', `:selection',
 
 (defun lispm-writtingwell-ui-setup-layout (editor-buf sug-buf preview-buf)
   "Arrange the 3-pane WritingWell layout via `lispm-ui-split'.
-Left column: SUG-BUF (`top') above EDITOR-BUF (`main').
+Left column: EDITOR-BUF (`main') on top, SUG-BUF (`bottom') below.
 Right column: PREVIEW-BUF (`right').  Returns the `lispm-ui-split' controller."
   (delete-other-windows)
   (let* ((main-win (selected-window))
          (total-w (window-total-width main-win))
          (total-h (window-total-height main-win))
          (right-w (max 20 (round (* total-w lispm-writtingwell-preview-width-ratio))))
-         (top-h (max 6 (round (* total-h lispm-writtingwell-suggestions-height-ratio))))
+         (bot-h (max 6 (round (* total-h lispm-writtingwell-suggestions-height-ratio))))
          (split (lispm-ui-split-create
                  :main-window main-win
                  :right-width right-w
-                 :top-height top-h
+                 :bottom-height bot-h
                  :min-main-width 20)))
     (set-window-buffer main-win editor-buf)
     (lispm-ui-split-open split 'right preview-buf right-w)
-    (lispm-ui-split-open split 'top sug-buf top-h)
+    (lispm-ui-split-open split 'bottom sug-buf bot-h)
     (select-window main-win)
     split))
 

@@ -7,13 +7,14 @@
 
 #+begin_example
 +-------------------------------+-------------------------------+
-| AI Suggestions (top-left)     |                               |
-| - Red word: fix + definition  |   Live Preview (right)        |
-| - Yellow span: grammar fix    |   Org / Markdown / LaTeX      |
-| - Any word: synonyms          |                               |
+| Writing Editor (top-left)     |                               |
+| Auto Org / Markdown / LaTeX   |   Live Preview (right)        |
+|                               |   Org / Markdown / LaTeX      |
 +-------------------------------+                               |
-| Writing Editor (bottom-left)  |                               |
-| Auto Org / Markdown / LaTeX   |                               |
+| AI Suggestions (bottom-left)  |                               |
+| - Red word: fix + definition  |                               |
+| - Yellow span: grammar fix    |                               |
+| - Any word: synonyms          |                               |
 +-------------------------------+-------------------------------+
 #+end_example
 
