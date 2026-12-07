@@ -33,7 +33,7 @@
 (require 'lispm-ui-annotate)
 (require 'lispm-writtingwell-model)
 
-(defcustom lispm-writtingwell-suggestions-height-ratio 0.33
+(defcustom lispm-writtingwell-suggestions-height-ratio 0.10
   "Fraction of the left column height used by the bottom-left suggestions pane."
   :type 'float
   :group 'lispm-writtingwell)
@@ -236,7 +236,7 @@ Right column: PREVIEW-BUF (`right').  Returns the `lispm-ui-split' controller."
          (total-w (window-total-width main-win))
          (total-h (window-total-height main-win))
          (right-w (max 20 (round (* total-w lispm-writtingwell-preview-width-ratio))))
-         (bot-h (max 6 (round (* total-h lispm-writtingwell-suggestions-height-ratio))))
+         (bot-h (max 3 (round (* total-h lispm-writtingwell-suggestions-height-ratio))))
          (split (lispm-ui-split-create
                  :main-window main-win
                  :right-width right-w
