@@ -31,7 +31,7 @@
   - *Red highlight*: Lexical / word errors. Click to show suggested corrections and definitions in the top-left pane with one-click replace buttons.
   - *Yellow highlight*: Syntax / grammar errors. Click to show grammar notes and suggested rewrites.
   - *Unmarked words*: Click any normal word to fetch and display context-aware synonyms.
-- *Built on =lispm-ui=*: Uses =lispm-ui-split= (with =top= and =right= panes), =lispm-ui-annotate= (semantic inline diagnostics), =lispm-ui-view-mode=, =lispm-ui-badge=, =lispm-ui-banner=, and =lispm-ui-insert-button=. Works in plain =emacs -Q= without LispM Desktop, with an offline deterministic fallback when no API key is configured.
+- *Built on =lispm-ui= & =lispm-agent=*: Uses =lispm-ui-split=, =lispm-ui-annotate=, =lispm-ui-view-mode=, =lispm-ui-badge=, =lispm-ui-banner=, and =lispm-ui-insert-button=, and routes all AI requests directly through =lispm-agent='s default backend and model (=lispm-api=).
 
 * Usage
 
@@ -39,11 +39,7 @@
 (add-to-list 'load-path "/path/to/lispm-writtingwell")
 (require 'lispm-writtingwell)
 
-;; Optional: configure OpenAI-compatible or Anthropic provider.
-;; Without an API key, the built-in local analyzer runs automatically.
-(setq lispm-writtingwell-api-provider 'auto) ;; 'auto, 'openai, 'anthropic, or 'local
-;; (setq lispm-writtingwell-api-model "gpt-4o-mini")
-
+;; Uses `lispm-agent's default backend & model (`lispm-backend' / `lispm-model').
 ;; Launch the 3-pane studio:
 M-x lispm-writtingwell
 ;; Or open a specific file:

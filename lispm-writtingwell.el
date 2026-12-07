@@ -63,8 +63,8 @@
   "Debounce seconds before updating the right-hand live preview."
   :type 'number)
 
-(defcustom lispm-writtingwell-analyze-idle-delay 1.0
-  "Idle debounce seconds before re-analyzing modified completed sentences."
+(defcustom lispm-writtingwell-analyze-idle-delay 0.6
+  "Idle debounce seconds before analyzing modified or in-progress sentences."
   :type 'number)
 
 (defcustom lispm-writtingwell-auto-switch-mode t
@@ -255,8 +255,9 @@ is non-nil, analyzes every sentence."
                 text
                 (lispm-writtingwell-session-format session))))))))
 
-(defun lispm-writtingwell--schedule-analyze (session delay)
-  "Schedule completed-sentence analysis for SESSION after DELAY seconds."
+(defun lispm-writtingwell--schedule-analyze (session delay &optional include-incomplete)
+  "Schedule sentence analysis for SESSION after DELAY seconds.
+When INCLUDE-INCOMPLETE is non-nil, also analyze in-progress sentences."
   (when-let* ((old (lispm-writtingwell-session-analyze-timer session)))
     (cancel-timer old))
   (setf (lispm-writtingwell-session-analyze-timer session)
@@ -265,7 +266,7 @@ is non-nil, analyzes every sentence."
          (lambda ()
            (when (lispm-writtingwell--session-live-p session)
              (setf (lispm-writtingwell-session-analyze-timer session) nil)
-             (lispm-writtingwell--analyze-sentences session nil))))))
+             (lispm-writtingwell--analyze-sentences session include-incomplete))))))
 
 (defun lispm-writtingwell--sentence-terminator-p (str)
   "Return non-nil if STR contains sentence-ending punctuation or newline."
@@ -281,11 +282,10 @@ is non-nil, analyzes every sentence."
                         (buffer-substring-no-properties beg end)
                       "")))
       (lispm-writtingwell--schedule-render session lispm-writtingwell-render-delay)
-      (lispm-writtingwell--schedule-analyze
-       session
-       (if (lispm-writtingwell--sentence-terminator-p inserted)
-           0.05
-         lispm-writtingwell-analyze-idle-delay)))))
+      (if (lispm-writtingwell--sentence-terminator-p inserted)
+          (lispm-writtingwell--schedule-analyze session 0.05 nil)
+        (lispm-writtingwell--schedule-analyze
+         session lispm-writtingwell-analyze-idle-delay t)))))
 
 ;;; Word & issue inspection (click or keyboard)
 

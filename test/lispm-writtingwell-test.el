@@ -81,18 +81,6 @@
   (should-error (lispm-writtingwell-parse-synonyms "(ok)")
                 :type 'lispm-writtingwell-schema-error))
 
-;;; Local fallback round-trip
-
-(ert-deftest lispm-writtingwell-local-fallback-emits-valid-sexp ()
-  (let* ((raw (lispm-writtingwell-ai-local-analyze "He go to recieve a apple."))
-         (issues (lispm-writtingwell-parse-analysis raw)))
-    (should (seq-some #'lispm-writtingwell-word-issue-p issues))
-    (should (seq-some #'lispm-writtingwell-syntax-issue-p issues)))
-  (let* ((syn-raw (lispm-writtingwell-ai-local-synonyms "fast"))
-         (parsed (lispm-writtingwell-parse-synonyms syn-raw)))
-    (should (equal "fast" (car parsed)))
-    (should (> (length (cdr parsed)) 1))))
-
 ;;; Renderers (Org, Markdown, LaTeX)
 
 (ert-deftest lispm-writtingwell-render-formats-into-preview ()
@@ -210,7 +198,6 @@
   (let* ((seen-model nil)
          (result-issues nil)
          (lispm-writtingwell-request-function nil)
-         (lispm-writtingwell-api-provider 'auto)
          (lispm-writtingwell-api-model nil)
          (lispm-backends '((test-backend :api openai :url "http://localhost:11434/v1"
                                          :model "test-default-model" :key "k")))
@@ -224,8 +211,7 @@
                                     (text . "(analysis (word :span \"teh\" :fix (\"the\") :gloss \"article\"))"))))))
             nil))
          (sentence (car (lispm-writtingwell-split-sentences "Look at teh sky."))))
-    (should (eq 'lispm (lispm-writtingwell-ai-active-provider)))
-    (should (equal "lispm:test-backend/test-default-model"
+    (should (equal "test-backend/test-default-model"
                    (lispm-writtingwell-ai-provider-label)))
     (lispm-writtingwell-ai-analyze-sentence
      sentence 'markdown
@@ -235,6 +221,18 @@
     (should (equal "test-default-model" seen-model))
     (should (= 1 (length result-issues)))
     (should (equal "teh" (lispm-writtingwell-issue-span (car result-issues))))))
+
+(ert-deftest lispm-writtingwell-reports-error-when-no-backend ()
+  (skip-unless (require 'lispm-api nil t))
+  (let ((lispm-writtingwell-request-function nil)
+        (lispm-backends nil)
+        (lispm-backend nil)
+        (got-status nil)
+        (sentence (car (lispm-writtingwell-split-sentences "Hello world."))))
+    (lispm-writtingwell-ai-analyze-sentence
+     sentence 'markdown
+     (lambda (status _data) (setq got-status status)))
+    (should (eq :error got-status))))
 
 (provide 'lispm-writtingwell-test)
 ;;; lispm-writtingwell-test.el ends here
